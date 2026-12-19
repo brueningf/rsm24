@@ -85,19 +85,33 @@ main:
 
   //dog := watchdog-client.create "mtsc-dog"
   //dog.start --s=120
+  // quick beep
+  module.outputs[4].set 1
+  sleep --ms=100
+  module.outputs[4].set 0
+  sleep --ms=200
   
   // Runs the server in AP/STA mode
   task:: run
 
   // first sequence
   task --background::
+    sleep --ms=5000
     while true:
-      tank-a-procedure
+      exception := catch:
+        tank-a-procedure
+      if exception:
+        log.error "Tank A procedure: $exception"
+        sleep (Duration --m=1)
       sleep --ms=1000
 
   task --background::
     while true:
-      tank-b-procedure
+      exception := catch:
+        tank-b-procedure
+      if exception:
+        log.error "Tank B procedure: $exception"
+        sleep (Duration --m=1)
       sleep --ms=1000
 
   // Heart-beat
@@ -105,6 +119,15 @@ main:
     while true:
       trigger-heartbeat 2
       sleep --ms=100
+
+  // Heart-beat beeper
+  task --background::
+    sleep --ms=3000
+    while true:
+      module.outputs[4].set 1
+      sleep --ms=100
+      module.outputs[4].set 0
+      sleep (Duration --m=10)
 
   // General state update
   task --background::
@@ -134,7 +157,7 @@ tank-a-procedure:
       module.outputs[0].set 1 // open valve
       sleep --ms=2000 // wait for valve to open
       module.pulse-counters[0].open // flws1
-      sleep --ms=1000 // check if there is already flow
+      sleep --ms=3000 // check if there is already flow
 
       // check if there is flow, if not activate pump 3
       if module.pulse-counters[0].read < 1:
@@ -142,7 +165,7 @@ tank-a-procedure:
         drive-remote-pump true
 
       // check if there is flow, if not cancel attempt
-      sleep (Duration --m=1) // wait for pulse count
+      sleep (Duration --m=3) // wait for pulse count
       if module.pulse-counters[0].read < 10:
         log.info "No flow detected, closing valve and deactivating P3"
         drive-remote-pump false
@@ -200,7 +223,7 @@ tank-b-procedure:
       sleep --ms=2000 // wait for pump to start
       pressure := get-input-value "0" 0 // prs1
       if pressure >= (settings["prs1-max"] / 1000.0):
-        log.info "Pressure is high, deactivating P1"
+        log.info "Pressure is high, deactivating P1 $(pressure.stringify 3) mV"
         module.outputs[5].set 1 // turn off pump 1
         beep-alert
         sleep (Duration --m=5) // wait for pump to stop
@@ -222,14 +245,16 @@ tank-b-procedure:
       module.outputs[5].set 1 // turn off pump 1
   else:
     log.info "Module not found, waiting for it to connect"
+    module.outputs[5].set 1 // turn off pump 1
+    sleep --ms=5000
  
 beep-alert:
   if modules.contains "0":
     3.repeat:
         module.outputs[4].set 1 // beep alert
-        sleep --ms=1000 // wait for beep
+        sleep --ms=500 // wait for beep
         module.outputs[4].set 0 // turn off beep
-        sleep --ms=1000 // wait for beep
+        sleep --ms=200 // wait for beep
 
 get-input-value module-id/string input-index/int:
   value := modules[module-id]["analog-inputs"][input-index]["value"]
@@ -248,11 +273,11 @@ drive-remote-pump active/bool:
     if active:
       if output["value"] != 1:
         log.info "activate pump"
-        response := client.post-json {"index": 1, "value": 1 } --host=remote-module["ip"] --path="/api/output"
+        response := client.post-json {"index": 3, "value": 1 } --host=remote-module["ip"] --path="/api/output"
     else:
       if output["value"] != 0:
         log.info "deactivate pump"
-        response := client.post-json {"index": 1, "value": 0 } --host=remote-module["ip"] --path="/api/output"
+        response := client.post-json {"index": 3, "value": 0 } --host=remote-module["ip"] --path="/api/output"
         sleep (Duration --s=30)
   if drive-pump-exception:
     log.info "failed driving pump"
